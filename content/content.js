@@ -1485,19 +1485,24 @@
    */
   function renderStructuredSummary(text) {
     if (!text) return '';
-    const raw = String(text).trim();
+    // Normalise: if the model emits the marker emoji on its own line,
+    // pull the next non-empty line up so "📌\nLabel:\nBody" becomes "📌 Label: Body".
+    let raw = String(text).trim();
+    raw = raw.replace(/(📌|🎯|⏰|🇧🇩|🇺🇸)\s*\n\s*/g, '$1 ');
 
-    // Section-header pattern: emoji + optional label + ":"
-    const sectionRe = /^\s*(📌|🎯|⏰|🇧🇩|🇺🇸)\s*([^:：\n]*)[:：]\s*/;
+    // Section-header pattern: emoji + optional label (+ optional ":")
+    const sectionRe = /^\s*(📌|🎯|⏰|🇧🇩|🇺🇸)\s*([^:：\n]*?)\s*[:：]?\s*(.*)$/;
     const lines = raw.split(/\r?\n/);
     const sections = [];
     let current = null;
 
     for (const line of lines) {
-      const m = line.match(sectionRe);
+      // Only treat as a section start if the line actually begins with one of our markers.
+      const starts = /^\s*(📌|🎯|⏰|🇧🇩|🇺🇸)/.test(line);
+      const m = starts ? line.match(sectionRe) : null;
       if (m) {
         if (current) sections.push(current);
-        current = { icon: m[1], label: m[2].trim(), body: line.slice(m[0].length).trim() };
+        current = { icon: m[1], label: (m[2] || '').trim(), body: (m[3] || '').trim() };
       } else if (current) {
         if (line.trim()) current.body += (current.body ? '\n' : '') + line;
       } else if (line.trim()) {

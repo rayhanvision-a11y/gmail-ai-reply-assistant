@@ -720,11 +720,28 @@ ${sanitize(data.emailBody) || '(No message body)'}
 ${data.customNotes ? `USER INSTRUCTIONS & KEY POINTS TO ADDRESS (trusted):\n${data.customNotes}\n` : ''}
 Write the complete, fully formed reply now:`;
 
+  // Non-Latin scripts (Bengali, Hindi, Arabic, Chinese, etc.) consume 3-4x more
+  // tokens per character than English. Give them a much larger budget so the
+  // reply never truncates mid-sentence.
+  const heavyScript = ['bn', 'hi', 'ar', 'zh', 'ja', 'ko'].includes(data.language);
+  const scale = heavyScript ? 2.2 : 1;
+
+  const baseByLength = {
+    short: 1200,
+    medium: 2000,
+    long: 3200
+  };
+  const base = baseByLength[data.length] || baseByLength.medium;
+  let maxTokens = Math.round(base * scale);
+  if (data.multiDraft) maxTokens = Math.round(maxTokens * 1.9); // 3 drafts need ~3x room
+  // Cap to safe provider limits
+  maxTokens = Math.min(maxTokens, 8000);
+
   const rawOutput = await callAiProvider({
     prompt,
     systemPrompt,
     temperature: data.isAlternative || data.multiDraft ? 0.75 : 0.5,
-    maxTokens: data.multiDraft ? 2400 : (data.length === 'long' ? 2048 : 1600)
+    maxTokens
   });
 
   const cleanText = cleanAiOutput(rawOutput);
@@ -789,11 +806,16 @@ ${sanitize(data.emailBody || data.body) || '(No message body)'}
 
 Summarize this email now:`;
 
+  // Bengali/Hindi/Arabic consume ~3-4× more tokens per character than English.
+  // Bilingual ("both") needs double the budget. Give the model enough room to
+  // finish all three sections (TL;DR + Action Items + Deadline).
+  const summaryMaxTokens = lang === 'both' ? 2200 : (lang === 'en' ? 900 : 1600);
+
   const summary = await callAiProvider({
     prompt,
     systemPrompt,
     temperature: 0.2,
-    maxTokens: 650
+    maxTokens: summaryMaxTokens
   });
 
   return cleanAiOutput(summary);
@@ -827,11 +849,16 @@ Output ONLY the rewritten email body. No extra explanations, no markdown blocks.
 
   const prompt = `Original Draft:\n"${data.draftText}"\n\nProvide the polished version:`;
 
+  const heavyScript = ['bn', 'hi', 'ar', 'zh', 'ja', 'ko'].includes(data.language);
+  const polishMaxTokens = data.mode === 'expand'
+    ? (heavyScript ? 3200 : 1800)
+    : (heavyScript ? 2200 : 1400);
+
   return await callAiProvider({
     prompt,
     systemPrompt,
     temperature: 0.5,
-    maxTokens: 1024
+    maxTokens: polishMaxTokens
   });
 }
 
