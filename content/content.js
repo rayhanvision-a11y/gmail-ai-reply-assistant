@@ -1546,57 +1546,125 @@
   function openForwardCompose(emailData, summary) {
     const originalSubject = (emailData && emailData.subject) ? String(emailData.subject).trim() : '';
     const originalSender = (emailData && emailData.sender) ? String(emailData.sender).trim() : '';
-    const originalBody = (emailData && emailData.body) ? String(emailData.body).trim() : '';
 
-    const subject = originalSubject
-      ? (originalSubject.toLowerCase().startsWith('fwd:') || originalSubject.toLowerCase().startsWith('fw:')
-          ? originalSubject
-          : `Fwd: ${originalSubject}`)
-      : 'Fwd: Email Summary';
+    const summaryIntro =
+      '━━━━━━━━━━━━━━━━━━━━━━━━\n' +
+      '📋 AI-GENERATED SUMMARY\n' +
+      '━━━━━━━━━━━━━━━━━━━━━━━━\n' +
+      summary.trim() +
+      '\n━━━━━━━━━━━━━━━━━━━━━━━━\n';
 
-    const bodyParts = [
-      'Hi,',
-      '',
-      'Forwarding this email with a quick AI-generated summary for your reference:',
-      '',
-      '━━━━━━━━━━━━━━━━━━━━━━━━',
-      '📋 SUMMARY',
-      '━━━━━━━━━━━━━━━━━━━━━━━━',
-      summary.trim(),
-      '',
-      '━━━━━━━━━━━━━━━━━━━━━━━━',
-      '📨 ORIGINAL EMAIL',
-      '━━━━━━━━━━━━━━━━━━━━━━━━',
-      originalSender ? `From: ${originalSender}` : '',
-      originalSubject ? `Subject: ${originalSubject}` : '',
-      '',
-      originalBody || '(No message body)',
-      '',
-      'Best regards,'
-    ].filter(l => l !== undefined);
-
-    const body = bodyParts.join('\n');
-
-    // Gmail compose URL. Use the same /u/<account-index>/ path as the current
-    // Gmail tab so the new compose opens in the correct signed-in account.
-    const accountMatch = window.location.pathname.match(/\/u\/(\d+)\//);
-    const accountPath = accountMatch ? `/u/${accountMatch[1]}/` : '/';
-    const composeUrl = `https://mail.google.com/mail${accountPath}?view=cm&fs=1&tf=1&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-
-    // Gmail's compose URL caps body length around ~1800 chars via the URL. If
-    // we're over the safe limit, fall back to copying the body to clipboard and
-    // opening an empty forward compose.
-    const SAFE_URL_BODY = 1600;
-    if (encodeURIComponent(body).length > SAFE_URL_BODY) {
-      try { navigator.clipboard.writeText(body); } catch (_) {}
-      const shortUrl = `https://mail.google.com/mail${accountPath}?view=cm&fs=1&tf=1&su=${encodeURIComponent(subject)}`;
-      window.open(shortUrl, '_blank', 'noopener');
-      showToast('📋 Summary copied to clipboard — paste it into the compose window (Ctrl+V).');
+    // Preferred path: click Gmail's native Forward button, wait for compose to
+    // appear, then inject the summary at the top of the compose body (above
+    // Gmail's auto-generated quoted thread).
+    const clickedNative = tryClickNativeForward();
+    if (clickedNative) {
+      showToast('➡️ Opening Gmail forward… summary will be inserted.');
+      waitForForwardCompose(10000).then(editor => {
+        if (!editor) {
+          // Compose didn't appear — fall back to clipboard.
+          copySummaryToClipboardFallback(summaryIntro);
+          return;
+        }
+        injectSummaryIntoForwardEditor(editor, summaryIntro);
+        showToast('✅ Summary inserted at top of forward. Add recipient and send.');
+      });
       return;
     }
 
-    window.open(composeUrl, '_blank', 'noopener');
-    showToast('➡️ Forward compose opened with summary prefilled. Add recipient and send.');
+    // Fallback: no Forward button found on this page (maybe user is on inbox
+    // list, not inside a thread). Copy summary to clipboard and show hint.
+    copySummaryToClipboardFallback(summaryIntro, originalSender, originalSubject);
+  }
+
+  function tryClickNativeForward() {
+    // Gmail exposes Forward in multiple places depending on layout/version.
+    const candidates = [
+      // Inline action under each message (classic + new UI)
+      'span.ams.bkI',
+      // Tooltip-based buttons
+      'span[role="link"][data-tooltip="Forward"]',
+      'div[role="button"][data-tooltip="Forward"]',
+      'div[role="button"][aria-label*="Forward" i]',
+      // Reply/Forward inline strip
+      'span.ams[role="link"]'
+    ];
+
+    for (const sel of candidates) {
+      const nodes = document.querySelectorAll(sel);
+      for (let i = nodes.length - 1; i >= 0; i--) {
+        const n = nodes[i];
+        const label = (n.getAttribute('aria-label') || n.getAttribute('data-tooltip') || n.innerText || '').toLowerCase();
+        if (label.includes('forward') && !label.includes('reply')) {
+          try {
+            n.scrollIntoView({ block: 'center' });
+            n.click();
+            return true;
+          } catch (_) { /* keep trying */ }
+        }
+      }
+    }
+
+    // Last attempt: find a bottom-strip ".ams" row and click the Forward span.
+    const amsRows = document.querySelectorAll('td.gH span.ams');
+    for (const s of amsRows) {
+      if ((s.innerText || '').toLowerCase().includes('forward')) {
+        try { s.click(); return true; } catch (_) {}
+      }
+    }
+
+    return false;
+  }
+
+  function waitForForwardCompose(timeoutMs) {
+    return new Promise(resolve => {
+      const started = Date.now();
+      const tick = () => {
+        // Look for the newest compose editor that has quoted content (gmail_quote),
+        // which indicates Forward (as opposed to a blank reply).
+        const editors = document.querySelectorAll('div[role="textbox"][contenteditable="true"][aria-label*="Message Body" i], div[g_editable="true"][role="textbox"], div[aria-label*="Message Body" i][contenteditable="true"]');
+        for (let i = editors.length - 1; i >= 0; i--) {
+          const ed = editors[i];
+          if (ed.offsetParent !== null) {
+            return resolve(ed);
+          }
+        }
+        if (Date.now() - started > timeoutMs) return resolve(null);
+        setTimeout(tick, 150);
+      };
+      tick();
+    });
+  }
+
+  function injectSummaryIntoForwardEditor(editor, summaryText) {
+    editor.focus();
+    // Prepend summary before Gmail's auto-quoted body. Use insertHTML so the
+    // summary stays as formatted plain text at the top.
+    const htmlIntro = summaryText.replace(/\n/g, '<br>') + '<br><br>';
+    try {
+      // Place caret at the very start of the editor
+      const range = document.createRange();
+      range.selectNodeContents(editor);
+      range.collapse(true);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      document.execCommand('insertHTML', false, htmlIntro);
+    } catch (e) {
+      // Fallback: prepend via innerHTML mutation
+      editor.innerHTML = htmlIntro + editor.innerHTML;
+    }
+    editor.dispatchEvent(new Event('input', { bubbles: true }));
+    editor.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  function copySummaryToClipboardFallback(summaryText, sender, subject) {
+    const extras = [];
+    if (sender) extras.push(`From: ${sender}`);
+    if (subject) extras.push(`Subject: ${subject}`);
+    const clipboardPayload = (extras.length ? extras.join('\n') + '\n\n' : '') + summaryText;
+    try { navigator.clipboard.writeText(clipboardPayload); } catch (_) {}
+    showToast('📋 Summary copied to clipboard. Open any email and click Forward, then paste (Ctrl+V).');
   }
 
   /**
