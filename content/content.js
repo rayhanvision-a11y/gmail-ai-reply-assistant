@@ -635,9 +635,14 @@
 
       <!-- Dedicated Action Button Bar (Full Width, Never Cut Off) -->
       <div class="gmail-ai-action-bar">
-        ${isNewCompose ? '' : `<button type="button" class="gmail-ai-tldr-toggle-btn gmail-ai-tldr-footer-btn" id="gmail-ai-tldr-btn" title="${isChat ? 'Summarize conversation history' : 'Summarize incoming email'}">
-          📋 Summary
-        </button>`}
+        ${isNewCompose ? '' : `<div class="gmail-ai-secondary-row">
+          <button type="button" class="gmail-ai-tldr-toggle-btn gmail-ai-tldr-footer-btn" id="gmail-ai-tldr-btn" title="${isChat ? 'Summarize conversation history' : 'Summarize incoming email'}">
+            📋 Summary
+          </button>
+          <button type="button" class="gmail-ai-tldr-toggle-btn gmail-ai-tldr-footer-btn gmail-ai-forward-btn" id="gmail-ai-forward-btn" title="Summarize and forward this email to someone else">
+            ➡️ Forward
+          </button>
+        </div>`}
         <button type="button" class="gmail-ai-gen-btn-full" id="gmail-ai-submit-btn">
           ${activeTab === 'polish' ? '🪄 Polish Draft' : '✨ Generate Reply'}
         </button>
@@ -876,6 +881,51 @@
           fetchOrShowSummary();
         }
       });
+
+      // Top-level Forward button: ensure we have a summary, then open forward compose.
+      const forwardTopBtn = card.querySelector('#gmail-ai-forward-btn');
+      if (forwardTopBtn) {
+        forwardTopBtn.addEventListener('click', () => {
+          const bodyContent = (emailData.body || emailData.emailBody || '').trim();
+          if (!bodyContent || bodyContent.length < 10) {
+            showToast('⚠️ No incoming email to forward.');
+            return;
+          }
+
+          // Already have a summary for this language — forward immediately.
+          if (cachedSummaries[activeSumLang]) {
+            openForwardCompose(emailData, cachedSummaries[activeSumLang]);
+            return;
+          }
+
+          // Need to generate first. Show the summary panel so user sees progress.
+          summaryContainer.style.display = 'block';
+          renderSummaryUI(true, null);
+          const originalLabel = forwardTopBtn.textContent;
+          forwardTopBtn.textContent = '⏳ Generating…';
+          forwardTopBtn.disabled = true;
+
+          safeSendMessage({
+            action: 'SUMMARIZE_EMAIL',
+            data: { ...emailData, language: activeSumLang }
+          }, (response) => {
+            forwardTopBtn.disabled = false;
+            forwardTopBtn.textContent = originalLabel;
+            if (!response) {
+              renderSummaryUI(false, 'No response from AI worker.');
+              return;
+            }
+            if (response.success && response.summary) {
+              cachedSummaries[activeSumLang] = response.summary;
+              renderSummaryUI(false, null);
+              openForwardCompose(emailData, response.summary);
+            } else {
+              const err = formatProviderError(response.error || 'Failed to summarize email.');
+              renderSummaryUI(false, err);
+            }
+          });
+        });
+      }
     }
 
     // Tone Select changes selectedTone

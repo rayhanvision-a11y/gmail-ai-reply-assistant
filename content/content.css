@@ -628,6 +628,26 @@ td.gU.Up > [role="button"] {
   flex-direction: column;
   gap: 6px;
 }
+.gmail-ai-secondary-row {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+}
+.gmail-ai-secondary-row .gmail-ai-tldr-footer-btn {
+  flex: 1;
+  width: auto;
+}
+.gmail-ai-forward-btn {
+  background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%) !important;
+  border-color: #a7f3d0 !important;
+  color: #047857 !important;
+}
+.gmail-ai-forward-btn:hover {
+  background: linear-gradient(135deg, #d1fae5 0%, #a7f3d0 100%) !important;
+  border-color: #34d399 !important;
+  color: #065f46 !important;
+  box-shadow: 0 3px 10px rgba(16, 185, 129, 0.22) !important;
+}
 .gmail-ai-tldr-footer-btn {
   width: 100%;
   height: 36px;
