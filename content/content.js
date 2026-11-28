@@ -1008,7 +1008,7 @@
     const safetyTimeout = setTimeout(() => {
       overlay.style.display = 'none';
       showToast('⚠️ The request took too long. Please try again.');
-    }, 25000);
+    }, 60000);
 
     const params = {
       emailBody: emailData.body,
@@ -1079,7 +1079,7 @@
     const safetyTimeout = setTimeout(() => {
       overlay.style.display = 'none';
       showToast('⚠️ Request timed out. Please try again.');
-    }, 20000);
+    }, 60000);
 
     safeSendMessage({
       action: 'POLISH_DRAFT',

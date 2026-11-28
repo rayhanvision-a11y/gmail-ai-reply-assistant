@@ -147,7 +147,7 @@ async function callGemini({ apiKey, activeModel, prompt, temperature, maxTokens 
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
     
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 20000);
+    const timeout = setTimeout(() => controller.abort(), 45000);
 
     try {
       const res = await fetch(endpoint, {
@@ -343,7 +343,7 @@ async function callOpenAI({ apiKey, model, prompt, systemPrompt, temperature, ma
 
   const doFetch = async () => {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 25000);
+    const timeout = setTimeout(() => controller.abort(), 45000);
     try {
       const response = await fetch('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
@@ -400,7 +400,7 @@ async function callClaude({ apiKey, model, prompt, systemPrompt, temperature, ma
 
   const doFetch = async () => {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 25000);
+    const timeout = setTimeout(() => controller.abort(), 45000);
     try {
       const response = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
@@ -472,7 +472,7 @@ async function callOpenRouter({ apiKey, model, prompt, systemPrompt, temperature
 
   const doFetch = async () => {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 30000);
+    const timeout = setTimeout(() => controller.abort(), 50000);
     try {
       const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
         method: 'POST',
@@ -722,8 +722,15 @@ Write the complete, fully formed reply now:`;
 
   // Non-Latin scripts (Bengali, Hindi, Arabic, Chinese, etc.) consume 3-4x more
   // tokens per character than English. Give them a much larger budget so the
-  // reply never truncates mid-sentence.
-  const heavyScript = ['bn', 'hi', 'ar', 'zh', 'ja', 'ko'].includes(data.language);
+  // reply never truncates mid-sentence. When language is "auto", sniff the
+  // incoming email body for non-Latin characters — otherwise a Bengali email
+  // replied to in auto-mode gets an English-sized budget and truncates.
+  const explicitHeavy = ['bn', 'hi', 'ar', 'zh', 'ja', 'ko', 'ur', 'fa', 'th'].includes(data.language);
+  const autoHeavy = (!data.language || data.language === 'auto') &&
+    /[ঀ-৿ऀ-ॿ؀-ۿ一-鿿぀-ゟ゠-ヿ가-힯฀-๿]/.test(
+      String(data.emailBody || '') + ' ' + String(data.customNotes || '')
+    );
+  const heavyScript = explicitHeavy || autoHeavy;
   const scale = heavyScript ? 2.2 : 1;
 
   const baseByLength = {
