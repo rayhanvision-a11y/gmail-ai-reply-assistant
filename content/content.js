@@ -749,6 +749,7 @@
             <div class="gmail-ai-summary-footer">
               <button type="button" class="gmail-ai-sum-action-btn" id="gmail-ai-sum-copy">📋 Copy</button>
               <button type="button" class="gmail-ai-sum-action-btn" id="gmail-ai-sum-use">✍️ Use as Reply Notes</button>
+              <button type="button" class="gmail-ai-sum-action-btn primary" id="gmail-ai-sum-forward">➡️ Forward Summary</button>
             </div>
           `;
         }
@@ -812,12 +813,21 @@
           useBtn.addEventListener('click', () => {
             const firstLine = currentSummary.split('\n')[0] || currentSummary;
             const cleanShort = firstLine.replace(/^[📌🎯⏰\s]+/, '').trim();
-            promptTextarea.value = promptTextarea.value 
+            promptTextarea.value = promptTextarea.value
               ? `${promptTextarea.value}\n(Context: ${cleanShort})`
               : `Context: ${cleanShort}`;
             promptTextarea.focus();
             useBtn.textContent = '✅ Added to prompt!';
             setTimeout(() => { useBtn.textContent = '✍️ Use as Reply Notes'; }, 2000);
+          });
+        }
+
+        const forwardBtn = summaryContainer.querySelector('#gmail-ai-sum-forward');
+        if (forwardBtn && currentSummary) {
+          forwardBtn.addEventListener('click', () => {
+            openForwardCompose(emailData, currentSummary);
+            forwardBtn.textContent = '✅ Forward opened';
+            setTimeout(() => { forwardBtn.textContent = '➡️ Forward Summary'; }, 2000);
           });
         }
       };
@@ -1477,6 +1487,66 @@
       return '🚫 Invalid API key. Re-check it in the extension popup.';
     }
     return '❌ ' + msg;
+  }
+
+  /**
+   * Opens a fresh Gmail compose window with the AI summary prefilled.
+   * Uses Gmail's `view=cm` URL, which supports su (subject) and body params.
+   */
+  function openForwardCompose(emailData, summary) {
+    const originalSubject = (emailData && emailData.subject) ? String(emailData.subject).trim() : '';
+    const originalSender = (emailData && emailData.sender) ? String(emailData.sender).trim() : '';
+    const originalBody = (emailData && emailData.body) ? String(emailData.body).trim() : '';
+
+    const subject = originalSubject
+      ? (originalSubject.toLowerCase().startsWith('fwd:') || originalSubject.toLowerCase().startsWith('fw:')
+          ? originalSubject
+          : `Fwd: ${originalSubject}`)
+      : 'Fwd: Email Summary';
+
+    const bodyParts = [
+      'Hi,',
+      '',
+      'Forwarding this email with a quick AI-generated summary for your reference:',
+      '',
+      '━━━━━━━━━━━━━━━━━━━━━━━━',
+      '📋 SUMMARY',
+      '━━━━━━━━━━━━━━━━━━━━━━━━',
+      summary.trim(),
+      '',
+      '━━━━━━━━━━━━━━━━━━━━━━━━',
+      '📨 ORIGINAL EMAIL',
+      '━━━━━━━━━━━━━━━━━━━━━━━━',
+      originalSender ? `From: ${originalSender}` : '',
+      originalSubject ? `Subject: ${originalSubject}` : '',
+      '',
+      originalBody || '(No message body)',
+      '',
+      'Best regards,'
+    ].filter(l => l !== undefined);
+
+    const body = bodyParts.join('\n');
+
+    // Gmail compose URL. Use the same /u/<account-index>/ path as the current
+    // Gmail tab so the new compose opens in the correct signed-in account.
+    const accountMatch = window.location.pathname.match(/\/u\/(\d+)\//);
+    const accountPath = accountMatch ? `/u/${accountMatch[1]}/` : '/';
+    const composeUrl = `https://mail.google.com/mail${accountPath}?view=cm&fs=1&tf=1&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+
+    // Gmail's compose URL caps body length around ~1800 chars via the URL. If
+    // we're over the safe limit, fall back to copying the body to clipboard and
+    // opening an empty forward compose.
+    const SAFE_URL_BODY = 1600;
+    if (encodeURIComponent(body).length > SAFE_URL_BODY) {
+      try { navigator.clipboard.writeText(body); } catch (_) {}
+      const shortUrl = `https://mail.google.com/mail${accountPath}?view=cm&fs=1&tf=1&su=${encodeURIComponent(subject)}`;
+      window.open(shortUrl, '_blank', 'noopener');
+      showToast('📋 Summary copied to clipboard — paste it into the compose window (Ctrl+V).');
+      return;
+    }
+
+    window.open(composeUrl, '_blank', 'noopener');
+    showToast('➡️ Forward compose opened with summary prefilled. Add recipient and send.');
   }
 
   /**
